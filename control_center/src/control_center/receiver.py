@@ -11,6 +11,7 @@ import sys
 import argparse
 from pathlib import Path
 
+from control_center.config.paths import QUAR_PATH
 from control_center.input_modes import receive_simulated, receive_from_file, receive_from_stdin
 from shared.crypto.secret_env import load_sensor_secret_hex
 
@@ -36,7 +37,7 @@ def main() -> int:
     parser.add_argument("--security-policy", default="configs/security_policy.yaml")
     parser.add_argument("--security-log", default=None)
     parser.add_argument("--security-audit", default=None)
-    parser.add_argument("--quarantine-csv", type=Path, default=Path("data/quarantine/telemetry.csv"))
+    parser.add_argument("--quarantine-csv", type=Path, default=QUAR_PATH)
     args = parser.parse_args()
 
     # Fail-Secure: Schlüssel vor jeder Verarbeitung prüfen. Ohne gültigen

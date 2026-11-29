@@ -9,6 +9,8 @@ from pathlib import Path
 
 import mqtt_test_broker
 
+from control_center.config import paths
+
 from shared.comm.envelope import EnvelopeV1, b64_from_bytes
 from shared.comm.topics import telemetry_topic
 from shared.protocol.signed_csv import format_signed_line
@@ -17,10 +19,12 @@ from shared.protocol.telemetry_csv import TelemetryUnsigned
 
 ROOT = Path(__file__).resolve().parents[3]  # Projektwurzel
 
-RAW_FILE = ROOT / "data" / "raw" / "telemetry.csv"
-PROCESSED_FILE = ROOT / "data" / "processed" / "telemetry.csv"
-REJECTED_FILE = ROOT / "data" / "rejected" / "telemetry.csv"
-QUAR_FILE = ROOT / "data" / "quarantine" / "telemetry.csv"
+# Pfade aus der Projektkonfiguration: zeigen in Tests auf den temporären
+# WAREHOUSE_DATA_DIR (tests/conftest.py), nie auf das echte data/.
+RAW_FILE = paths.RAW_PATH
+PROCESSED_FILE = paths.PROC_PATH
+REJECTED_FILE = paths.REJ_PATH
+QUAR_FILE = paths.QUAR_PATH
 
 
 def _count_csv_lines(path: Path) -> int:

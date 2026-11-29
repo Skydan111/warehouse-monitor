@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from typing import Deque, Optional, Dict, Any
 import yaml
 
+from control_center.config.paths import log_path
+
 
 # --------------------------------------------------------------
 # Datenstruktur eines einzelnen Sicherheitsereignisses
@@ -63,9 +65,12 @@ class SecurityManager:
         self.action_during_lockout = str(self.policy.get("action_during_lockout", "quarantine"))
         self.weights = dict(self.policy.get("weights", {}))
 
-        # Log-Pfade (überschreibbar per CLI)
-        self.security_log_path = security_log_path or self.policy.get("security_log_path", "logs/security.log")
-        self.audit_log_path = audit_log_path or self.policy.get("audit_log_path", "logs/security_audit.jsonl")
+        # Log-Pfade (überschreibbar per CLI). Relative Angaben der Policy
+        # liegen in LOG_DIR (Standard <Projekt>/logs, sonst WAREHOUSE_LOG_DIR).
+        self.security_log_path = security_log_path or str(
+            log_path(self.policy.get("security_log_path", "security.log")))
+        self.audit_log_path = audit_log_path or str(
+            log_path(self.policy.get("audit_log_path", "security_audit.jsonl")))
 
         os.makedirs(os.path.dirname(self.security_log_path), exist_ok=True)
         os.makedirs(os.path.dirname(self.audit_log_path), exist_ok=True)

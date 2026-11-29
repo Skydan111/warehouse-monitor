@@ -390,7 +390,7 @@ security:
 
 ## Audit-Logging
 
-Alle sicherheitsrelevanten Ereignisse werden protokolliert:
+Alle sicherheitsrelevanten Ereignisse werden protokolliert. Die Log-Dateien liegen in `logs/` des Projekts; mit `WAREHOUSE_LOG_DIR` lässt sich ein anderer Ordner wählen (die Tests nutzen das, damit echte Logs unberührt bleiben). Messdaten liegen entsprechend in `data/` bzw. `WAREHOUSE_DATA_DIR`.
 
 ### Human-Readable Log (`logs/security.log`)
 

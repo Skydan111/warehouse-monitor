@@ -15,6 +15,7 @@ from shared.protocol.signed_csv import parse_signed_line, verify_signed_line
 from shared.crypto.secret_env import load_sensor_secret_hex
 from control_center.mqtt_guard import GuardConfig, MqttMessageGuard, RateLimitConfig, RateLimiter
 from control_center import packet_pipeline
+from control_center.config.paths import QUAR_PATH
 from control_center.input_modes import ingest_raw_line
 from control_center.io_utils import append_line
 from control_center.packet_pipeline import handle_verified_line
@@ -211,7 +212,7 @@ def main() -> int:
     policy_path = _env("SECURITY_POLICY_PATH", "configs/security_policy.yaml")
     secman = SecurityManager(policy_path=policy_path)
 
-    quarantine_path = Path("data/quarantine/telemetry.csv")
+    quarantine_path = QUAR_PATH
     dedup_size = int(_env("DEDUP_CACHE_SIZE", "500"))
     max_skew = int(_env("MAX_SKEW_SECONDS", "120"))
     guard = MqttMessageGuard(GuardConfig(dedup_size=dedup_size, max_skew_seconds=max_skew))

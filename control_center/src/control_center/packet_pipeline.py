@@ -5,7 +5,7 @@ packet_pipeline.py – Datenverarbeitung + Adaptive Security.
 from pathlib import Path
 import datetime
 from typing import Optional, Tuple, Dict, Any
-from control_center.config.paths import CSV_HEADER, PROC_PATH, REJ_PATH
+from control_center.config.paths import CSV_HEADER, PROC_PATH, QUAR_PATH, REJ_PATH
 from control_center.verify import verify_with_env_key
 from shared.crypto.secret_env import SecretConfigError
 from control_center.io_utils import append_line
@@ -44,7 +44,7 @@ def check_lockout(
                 print(f"[LOCKED] dropped id={pkt_id}")
                 return False
             elif action == "quarantine":
-                qpath = quarantine_path or Path("data/quarantine/telemetry.csv")
+                qpath = quarantine_path or QUAR_PATH  # absolut, unabhängig vom Arbeitsverzeichnis
                 append_line(qpath, line.rstrip() + f",reason={reason}")
                 print(f"[LOCKED] quarantined id={pkt_id}")
                 return False
