@@ -437,6 +437,8 @@ pytest -v
 pytest --cov=shared --cov=control_center --cov=zone_sensor
 ```
 
+Die Tests schreiben nie in das echte `data/` oder `logs/`: `tests/conftest.py` setzt `WAREHOUSE_DATA_DIR` und `WAREHOUSE_LOG_DIR` auf einen temporären Ordner, der nach dem Lauf gelöscht wird. Ein laufender Leitstand stört die Tests deshalb nicht, und ein Testlauf verändert keine Messdaten. Die MQTT-Tests brauchen Docker (eigener Test-Broker auf Port 18830).
+
 ### CI/CD-Kompatibilität
 
 - Keine externen Abhängigkeiten außer Docker (für MQTT-Tests)
