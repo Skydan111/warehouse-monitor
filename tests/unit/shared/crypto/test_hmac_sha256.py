@@ -39,4 +39,4 @@ def test_signature_format_is_hex_sha256():
     sig = sign(PAYLOAD, SECRET)
     assert isinstance(sig, str)
     assert len(sig) == 64
-    int(sig, 16)  # не должно бросать исключение
+    int(sig, 16)  # darf keine Ausnahme auslösen

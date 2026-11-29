@@ -18,8 +18,7 @@ def test_parse_signed_line_ts_is_string():
     assert isinstance(parsed.unsigned.ts, str)
 
 def make_unsigned():
-    # Подстрой поля под реальный TelemetryUnsigned в telemetry_csv.py,
-    # если у тебя другие имена/порядок.
+    # Felder wie in TelemetryUnsigned (shared/protocol/telemetry_csv.py)
     return TelemetryUnsigned(
         ts="1700000000",
         temperature_c=21.5,
@@ -61,7 +60,7 @@ def test_verify_signed_line_rejects_tampered_payload():
     u = make_unsigned()
     line = format_signed_line(u, SECRET)
 
-    # Подмена одного символа в payload-части
+    # Ein Zeichen in der Nutzlast ändern
     tampered = line.replace("21.5", "21.6", 1)
     assert verify_signed_line(tampered, SECRET) is False
 
@@ -76,26 +75,23 @@ def test_verify_signed_line_rejects_wrong_secret():
 
 def test_parse_signed_line_raises_on_wrong_field_count():
     with pytest.raises(ValueError):
-        parse_signed_line("a,b,c")  # явно не 6 полей
+        parse_signed_line("a,b,c")  # eindeutig keine 6 Felder
 
 
 def test_verify_uses_canonical_payload_from_parsed_unsigned():
     """
-    Ключевой тест семантики: verify подписывает/проверяет не "сырой текст строки",
-    а канонический payload, полученный через parse_payload + format_payload.
+    Zentraler Test der Semantik: verify prüft nicht den "Rohtext der Zeile",
+    sondern die kanonische Nutzlast aus parse_payload + format_payload.
 
-    Это важно зафиксировать, чтобы потом никто случайно не поменял смысл verify().
+    Festgehalten, damit die Bedeutung von verify() nicht versehentlich geändert wird.
     """
     u = make_unsigned()
     canonical_payload = format_payload(u)
     canonical_sig = hmac_sign(canonical_payload, SECRET)
 
-    # Сделаем строку с теми же значениями, но в "текстово-другом" виде,
-    # который parse_payload должен прочитать и привести к каноническому виду.
-    # Пример: лишние нули/пробелы (если parse_payload это допускает).
-    # Если parse_payload строгое и не принимает такое — этот тест адаптируем под реальные правила.
+    # Zeile mit denselben Werten in anderer Schreibweise (zusätzliche Nullen),
+    # die parse_payload liest und in die kanonische Form bringt.
     funky_line = f"{u.ts},21.500,45.200,1013.200,{u.mode},{canonical_sig}"
 
-    # Мы ожидаем True, если parse_payload принимает такое представление и
-    # format_payload нормализует обратно в canonical_payload.
+    # Erwartet: True, weil format_payload die Werte wieder in canonical_payload umwandelt.
     assert verify_signed_line(funky_line, SECRET) is True

@@ -21,7 +21,7 @@ def test_format_payload_is_canonical_two_decimals():
     u = make_unsigned()
     payload = format_payload(u)
 
-    # Проверяем точный формат, чтобы подпись была стабильной
+    # Exaktes Format prüfen, damit die Signatur stabil bleibt
     assert payload == "2025-11-24T17:52:54.510195+00:00,21.50,45.20,1013.20,NOMINAL"
 
 
@@ -45,9 +45,9 @@ def test_parse_payload_strips_outer_whitespace():
 
 
 @pytest.mark.parametrize("bad_payload", [
-    "a,b,c,d",              # 4 поля
-    "a,b,c,d,e,f",          # 6 полей
-    "",                     # 0 полей
+    "a,b,c,d",              # 4 Felder
+    "a,b,c,d,e,f",          # 6 Felder
+    "",                     # 0 Felder
 ])
 def test_parse_payload_rejects_wrong_field_count(bad_payload):
     with pytest.raises(ValueError):

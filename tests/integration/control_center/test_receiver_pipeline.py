@@ -14,9 +14,9 @@ from control_center import packet_pipeline
 
 class SecmanSimple:
     """
-    Интеграционный стаб:
-    - если locked=True, on_packet_before_verify блокирует
-    - после verify фиксирует события
+    Ersatzobjekt für den Integrationstest:
+    - bei locked=True blockiert on_packet_before_verify
+    - nach der Prüfung werden die Ereignisse festgehalten
     """
     def __init__(self, locked=False, action="quarantine"):
         self.locked = locked
@@ -65,7 +65,7 @@ def make_signed_line(payload: str) -> str:
 def test_pipeline_ok_goes_to_processed(monkeypatch, tmp_path):
     raw, proc, rej = patch_paths(monkeypatch, tmp_path)
 
-    # verify_with_env_key принимает payload_bytes и mac_hex
+    # verify_with_env_key erhält payload_bytes und mac_hex
     def verify_with_env_key(payload_bytes: bytes, mac_hex: str) -> bool:
         payload = payload_bytes.decode("utf-8")
         return hmac_sign(payload, SECRET) == mac_hex
@@ -112,7 +112,7 @@ def test_pipeline_bad_sig_goes_to_rejected(monkeypatch, tmp_path):
 def test_pipeline_lockout_quarantines_before_verify(monkeypatch, tmp_path):
     raw, proc, rej = patch_paths(monkeypatch, tmp_path)
 
-    # если lockout — verify не должен иметь значения
+    # bei Lockout darf das Ergebnis der Prüfung keine Rolle spielen
     monkeypatch.setattr(packet_pipeline, "verify_with_env_key", lambda *_: True)
 
     payload = "2025-11-24T17:52:54Z,22.50,45.20,1013.20,NOMINAL"
@@ -130,5 +130,5 @@ def test_pipeline_lockout_quarantines_before_verify(monkeypatch, tmp_path):
     q = data_lines(qpath)
     assert len(q) == 1
     assert "reason=lockout_active" in q[0]
-    # verify_result не должен писаться, т.к. мы вышли до verify
+    # verify_result darf nicht geschrieben werden, da vor der Prüfung abgebrochen wurde
     assert sec.events == []

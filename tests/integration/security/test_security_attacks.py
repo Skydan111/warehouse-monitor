@@ -49,7 +49,7 @@ def test_attack_tamper_payload_is_rejected(monkeypatch, tmp_path):
     payload = "2025-11-24T17:52:54Z,22.50,45.20,1013.20,NOMINAL"
     line = make_signed_line(payload)
 
-    # Подменяем одно значение в payload, подпись оставляем прежней
+    # Einen Wert in der Nutzlast ändern, die Signatur bleibt die alte
     tampered = line.replace("22.50", "22.51", 1)
 
     input_modes.ingest_raw_line(tampered)
@@ -65,7 +65,7 @@ def test_attack_truncated_or_empty_mac_is_rejected_as_malformed(monkeypatch, tmp
     raw, proc, rej = patch_paths(monkeypatch, tmp_path)
     monkeypatch.setattr(packet_pipeline, "verify_with_env_key", verify_with_secret)
 
-    # Пустой MAC: split_payload_mac -> empty_mac -> Exception -> malformed_packet
+    # Leerer MAC: split_payload_mac -> empty_mac -> Exception -> malformed_packet
     line = "2025-11-24T17:52:54Z,22.50,45.20,1013.20,NOMINAL,   "
 
     input_modes.ingest_raw_line(line)
