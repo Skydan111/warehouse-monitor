@@ -225,7 +225,7 @@ Werte aus `configs/security_policy.yaml`:
 - **Integration-Tests:** End-to-End Verifikation mit realen Configs
 - **Security-Tests:** Angriffssimulationen (Tampering, Replay, Malformed Packets)
 
-**Ergebnis:** 222 Tests, alle grün.
+**Ergebnis:** 223 Tests, alle grün.
 
 ### Warum MQTT (nicht HTTP/REST)?
 
@@ -444,13 +444,13 @@ warehouse-monitor/
 
 ### Testabdeckung
 
-**Aktueller Stand: 222 Tests**
+**Aktueller Stand: 223 Tests**
 
 | Bereich | Tests | Inhalt |
 |---|---|---|
 | `unit/shared` | 36 | HMAC, Telemetrie- und Signaturformat, Wiederverbindung |
 | `unit/control_center` | 86 | Prüfkette des MQTT-Empfangs, Frische, Duplikate, Paketrate, Lockout-Schwellen, Pfade |
-| `unit/dashboard` | 51 | `/analyse` (409/429/503), Modell-Prüfsumme, Prompt im Trainingsformat, CSV-Leser, Live-Stream, Frontend ohne externe Ressourcen |
+| `unit/dashboard` | 52 | `/analyse` (409/429/503), Modell-Prüfsumme, Prompt im Trainingsformat, CSV-Leser, Live-Stream, Frontend ohne externe Ressourcen |
 | `unit/zone_sensor` | 5 | Logger, Sensor-Simulation |
 | `integration/control_center` | 25 | MQTT End-to-End, Broker-Anmeldung, Wiederverbindung, Schlüssel fail-secure, Beispieldateien |
 | `integration/security` | 18 | Manipulation, Replay mit neuem Umschlag, fehlerhafte Pakete, Lockout, Angriffsskript der Demo |
@@ -482,7 +482,7 @@ Die Tests schreiben nie in das echte `data/` oder `logs/`: `tests/conftest.py` s
 ### CI/CD-Kompatibilität
 
 - Keine externen Abhängigkeiten außer Docker (für MQTT-Tests)
-- MQTT-Tests können übersprungen werden (49 Tests ohne Docker)
+- Ohne Docker laufen 205 der 223 Tests; die 18 MQTT-Tests (eigener Test-Broker) brechen dann mit Fehler ab. Nur Unit-Tests ohne Docker: `pytest tests/unit/` (179 Tests)
 - Reproduzierbare Umgebung via `pyproject.toml` und `requirements-dev.txt`
 
 ---

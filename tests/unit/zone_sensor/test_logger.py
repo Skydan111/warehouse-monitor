@@ -9,7 +9,7 @@ import pytest
 from shared.protocol.signed_csv import verify_signed_line
 
 
-# Важно: импортируем именно модуль, чтобы monkeypatch работал по атрибутам модуля
+# Wichtig: das Modul selbst importieren, damit monkeypatch die Modulattribute ersetzt
 from zone_sensor import logger as sensor_logger
 from shared.protocol.telemetry_csv import TelemetryUnsigned
 
@@ -34,15 +34,15 @@ class SensorStub:
 
 def make_cfg(csv_path: Path, interval_sec=1):
     return {
-        "csv_path": str(csv_path),          # делаем absolute, чтобы не зависеть от HERE.parents
+        "csv_path": str(csv_path),          # absolut, damit der Test nicht von HERE.parents abhängt
         "interval_sec": interval_sec,
     }
 
 
 def patch_config_open(monkeypatch, cfg_dict):
     """
-    Подменяем builtins.open так, чтобы вызов json.load(open(...zone_sensor.yaml...))
-    возвращал наш cfg.
+    Ersetzt builtins.open so, dass das Lesen von configs/zone_sensor.yaml
+    (yaml.safe_load(open(...))) die Test-Konfiguration liefert.
     """
     real_open = builtins.open
 
@@ -63,10 +63,10 @@ def test_logger_writes_one_valid_signed_line(monkeypatch, tmp_path):
     csv_path = tmp_path / "telemetry.csv"
     cfg = make_cfg(csv_path)
 
-    # конфиг
+    # Konfiguration
     patch_config_open(monkeypatch, cfg)
 
-    # сенсор: одно чтение
+    # Sensor: ein Messwert
     reading = {
         "ts": "2025-11-24T17:52:54.510195+00:00",
         "temperature_c": 22.5,
@@ -76,7 +76,7 @@ def test_logger_writes_one_valid_signed_line(monkeypatch, tmp_path):
     }
     monkeypatch.setattr(sensor_logger, "BME280Reader", lambda: SensorStub([reading]))
 
-    # останавливаем цикл после первой итерации
+    # Schleife nach dem ersten Durchlauf anhalten
     monkeypatch.setattr(sensor_logger.time, "sleep", lambda _sec: (_ for _ in ()).throw(KeyboardInterrupt))
 
     monkeypatch.setenv("SENSOR_SECRET_HEX", SECRET)
@@ -86,7 +86,7 @@ def test_logger_writes_one_valid_signed_line(monkeypatch, tmp_path):
 
 
     lines = read_csv_lines(csv_path)
-    assert len(lines) == 2  # header + 1 строка
+    assert len(lines) == 2  # Kopfzeile + 1 Zeile
 
     header = lines[0]
     data_line = lines[1]
@@ -97,7 +97,7 @@ def test_logger_writes_one_valid_signed_line(monkeypatch, tmp_path):
     assert len(parts) == 6
     assert verify_signed_line(data_line, SECRET) is True
 
-    # каноничные 2 decimals (важно для стабильного HMAC)
+    # feste 2 Nachkommastellen (wichtig für eine stabile HMAC-Signatur)
     assert parts[1] == "22.50"
     assert parts[2] == "45.20"
     assert parts[3] == "1013.20"
@@ -128,7 +128,7 @@ def test_logger_appends_and_header_not_duplicated(monkeypatch, tmp_path):
     ]
     monkeypatch.setattr(sensor_logger, "BME280Reader", lambda: SensorStub(readings))
 
-    # sleep: после 2-й итерации выходим
+    # sleep: nach dem 2. Durchlauf beenden
     call_count = {"n": 0}
 
     def fake_sleep(_sec):
@@ -146,7 +146,7 @@ def test_logger_appends_and_header_not_duplicated(monkeypatch, tmp_path):
 
     lines = read_csv_lines(csv_path)
     assert lines[0] == "ts,temperature_c,humidity_pct,pressure_hpa,mode,sig"
-    assert len(lines) == 3  # header + 2 строки
+    assert len(lines) == 3  # Kopfzeile + 2 Zeilen
 
     assert verify_signed_line(lines[1], SECRET) is True
     assert verify_signed_line(lines[2], SECRET) is True
@@ -158,7 +158,7 @@ def test_write_header_if_needed_does_not_overwrite_existing(monkeypatch, tmp_pat
 
     sensor_logger.write_header_if_needed(csv_path)
 
-    # файл не должен быть перезаписан только header’ом
+    # Datei darf nicht durch eine reine Kopfzeile überschrieben werden
     lines = read_csv_lines(csv_path)
     assert lines[0] == "ts,temperature_c,humidity_pct,pressure_hpa,mode,sig"
     assert lines[1] == "X"

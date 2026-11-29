@@ -61,7 +61,7 @@ pip install -e dashboard   # nur auf dem Leitstand
 pytest --co -q
 ```
 
-**Erwartetes Ergebnis:** Liste aller 222 Tests ohne Fehler.
+**Erwartetes Ergebnis:** Liste aller 223 Tests ohne Fehler.
 
 ---
 
@@ -296,8 +296,8 @@ pytest
 ```
 
 **Erwartetes Ergebnis:**
-- 49 Tests erfolgreich
-- 3 Tests übersprungen (MQTT Integration, erfordern Docker-Broker)
+- 223 Tests erfolgreich
+- Die 18 MQTT-Tests brauchen Docker (eigener Test-Broker auf Port 18830); ohne Docker brechen sie mit Fehler ab
 
 ### Nur Unit-Tests
 

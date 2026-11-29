@@ -45,7 +45,7 @@ def read_file_lines(path: Path):
 
 
 def data_lines(path: Path):
-    """Возвращает строки без заголовка (если он есть)."""
+    """Liefert die Zeilen ohne Kopfzeile (falls vorhanden)."""
     lines = read_file_lines(path)
     if not lines:
         return []
@@ -92,7 +92,7 @@ def test_handle_line_writes_processed_on_ok(monkeypatch, tmp_path):
     assert data_lines(proc) == [line]
     assert data_lines(rej) == []
 
-    # SecurityManager получит after-call
+    # SecurityManager erhält den Aufruf nach der Prüfung
     assert len(sec.after_calls) == 1
     ok, reason, meta = sec.after_calls[0]
     assert ok is True
@@ -118,11 +118,11 @@ def test_handle_line_writes_rejected_on_invalid_signature(monkeypatch, tmp_path)
 def test_handle_line_marks_malformed_packet(monkeypatch, tmp_path):
     raw, proc, rej = patch_paths(monkeypatch, tmp_path)
 
-    # verify_with_env_key не должен вызываться, но пусть будет
+    # verify_with_env_key wird hier nicht erreicht; Ersatz nur zur Sicherheit
     monkeypatch.setattr(packet_pipeline, "verify_with_env_key", lambda payload, mac: True)
 
     sec = SecmanStub(locked=False)
-    # нет последней запятой => split_payload_mac кинет no_mac_delimiter
+    # kein letztes Komma => split_payload_mac löst no_mac_delimiter aus
     line = "THIS_IS_NOT_CSV_AT_ALL"
     packet_pipeline.handle_line(line, secman=sec, source="unit")
 
@@ -131,7 +131,7 @@ def test_handle_line_marks_malformed_packet(monkeypatch, tmp_path):
     assert len(out) == 1
     assert "verify_error=" in out[0]
 
-    # SecurityManager должен получить reason=malformed_packet
+    # SecurityManager muss reason=malformed_packet erhalten
     assert sec.after_calls[0][1] == "malformed_packet"
 
 def test_handle_line_lockout_quarantine(monkeypatch, tmp_path):
@@ -144,7 +144,7 @@ def test_handle_line_lockout_quarantine(monkeypatch, tmp_path):
     line = "2025-11-24T17:52:54Z,22.50,45.20,1013.20,NOMINAL,SIG"
     packet_pipeline.handle_line(line, secman=sec, source="unit", quarantine_path=qpath)
 
-    # Не должно уйти ни в processed, ни в rejected
+    # Darf weder in processed noch in rejected landen
     assert data_lines(proc) == []
     assert data_lines(rej) == []
 
@@ -161,16 +161,16 @@ def test_receive_from_file_does_not_duplicate_when_reading_raw(monkeypatch, tmp_
     raw, proc, rej = patch_paths(monkeypatch, tmp_path)
     monkeypatch.setattr(packet_pipeline, "verify_with_env_key", lambda payload, mac: True)
 
-    # создаём RAW файл (header + 1 строка)
+    # RAW-Datei anlegen (Kopfzeile + 1 Zeile)
     line = "2025-11-24T17:52:54Z,22.50,45.20,1013.20,NOMINAL,SIG"
     raw.parent.mkdir(parents=True, exist_ok=True)
     raw.write_text(CSV_HEADER_STR + "\n" + line + "\n", encoding="utf-8")
 
     input_modes.receive_from_file(raw, secman=None)
 
-    # RAW не должен быть “перезаписан/дописан” заново тем же line
+    # RAW darf mit derselben Zeile nicht erneut beschrieben werden
     assert data_lines(raw) == [line]
-    # processed должен получить line
+    # processed muss die Zeile erhalten
     assert data_lines(proc) == [line]
 
 
@@ -185,7 +185,7 @@ def test_receive_from_file_ingests_raw_when_source_is_not_raw(monkeypatch, tmp_p
 
     input_modes.receive_from_file(src, secman=None)
 
-    # RAW должен получить обе строки ровно по одному разу
+    # RAW muss beide Zeilen genau einmal erhalten
     assert data_lines(raw) == [line1, line2]
-    # processed тоже получит обе
+    # processed erhält ebenfalls beide
     assert data_lines(proc) == [line1, line2]

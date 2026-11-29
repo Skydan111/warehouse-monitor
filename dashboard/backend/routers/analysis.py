@@ -1,6 +1,6 @@
 """KI-Analyse-Endpoint.
 
-Bewusst `def` statt `async def`: Die Inferenz blockiert (M3 ~20 s, Intel-CPU
+Bewusst `def` statt `async def`: Die Inferenz blockiert (M3 ~16 s, Intel-CPU
 1–2 min). FastAPI führt sync-Endpoints in einem Threadpool aus, dadurch laufen
 SSE-Stream und andere Endpoints während der Analyse weiter.
 

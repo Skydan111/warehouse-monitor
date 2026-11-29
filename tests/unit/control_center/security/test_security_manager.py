@@ -7,8 +7,8 @@ from control_center.security.security_manager import SecurityManager
 
 def write_policy(tmp_path, **overrides):
     """
-    Пишем минимальную YAML policy в tmp_path и возвращаем путь.
-    Даёт нам контроль над порогами (без влияния реального configs/).
+    Schreibt eine minimale YAML-Policy nach tmp_path und gibt den Pfad zurück.
+    So steuert der Test die Schwellen selbst (ohne Einfluss des echten configs/).
     """
     policy = {
         "window_seconds": 120,
@@ -29,7 +29,7 @@ def write_policy(tmp_path, **overrides):
     policy.update(overrides)
 
     p = tmp_path / "policy.yaml"
-    # yaml-safe писать строкой — ок, но лучше как настоящий YAML:
+    # Als echtes YAML schreiben (nicht als Zeichenkette):
     import yaml
     p.write_text(yaml.safe_dump(policy, sort_keys=False), encoding="utf-8")
     return str(p), policy
@@ -49,7 +49,7 @@ def sm(tmp_path):
     policy_path, _ = write_policy(tmp_path)
     mgr = SecurityManager(policy_path=policy_path)
     yield mgr
-    # аккуратно закрываем файл, чтобы Windows/CI не ругался
+    # Datei sauber schließen, sonst Warnungen unter Windows/CI
     try:
         mgr._audit_fp.close()
     except Exception:
@@ -92,16 +92,16 @@ def test_on_packet_before_verify_allows_when_not_locked(sm, tmp_path):
     assert sm.on_packet_before_verify(meta) is True
 
     audit_path = tmp_path / "logs" / "security_audit.jsonl"
-    # В этом коде при allow audit НЕ пишется — фиксируем текущее поведение
+    # Bei Freigabe wird kein Audit geschrieben – aktuelles Verhalten festhalten
     assert read_audit_lines(audit_path) == []
 
 
 def test_on_packet_before_verify_blocks_and_audits_when_locked(sm, tmp_path, monkeypatch):
-    # фиксируем "сейчас"
+    # "Jetzt" festlegen
     t = 1000.0
     monkeypatch.setattr("control_center.security.security_manager.time.time", lambda: t)
 
-    sm._lockout_until = t + 10  # lockout активен
+    sm._lockout_until = t + 10  # Lockout aktiv
 
     meta = {"src": "unit-test", "packet_id": 2}
     assert sm.on_packet_before_verify(meta) is False
@@ -120,8 +120,8 @@ def test_consecutive_fails_trigger_lockout(tmp_path, monkeypatch):
     policy_path, _ = write_policy(
         tmp_path,
         consecutive_fail_threshold=3,
-        min_events_in_window=999,      # чтобы ratio-ветка не мешала
-        max_fail_ratio=0.0001,         # неважно
+        min_events_in_window=999,      # damit der Ratio-Zweig nicht greift
+        max_fail_ratio=0.0001,         # spielt hier keine Rolle
         lockout_seconds=50,
     )
     mgr = SecurityManager(policy_path=policy_path)
@@ -135,12 +135,12 @@ def test_consecutive_fails_trigger_lockout(tmp_path, monkeypatch):
         meta = {"src": "unit-test"}
         mgr.on_verification_result(False, "invalid_signature", meta)
         mgr.on_verification_result(False, "invalid_signature", meta)
-        assert mgr.is_locked() is False  # ещё не достигли 3
+        assert mgr.is_locked() is False  # Schwelle 3 noch nicht erreicht
 
         mgr.on_verification_result(False, "invalid_signature", meta)
-        assert mgr.is_locked() is True   # lockout включён
+        assert mgr.is_locked() is True   # Lockout aktiv
 
-        # после lockout consecutive сбрасывается
+        # nach dem Lockout wird der Zähler für Fehler in Folge zurückgesetzt
         assert mgr._consecutive_fail == 0
     finally:
         try:
@@ -150,8 +150,8 @@ def test_consecutive_fails_trigger_lockout(tmp_path, monkeypatch):
 
 
 def test_weighted_fail_ratio_can_trigger_lockout(tmp_path, monkeypatch):
-    # Настраиваем так, чтобы ratio сработал,
-    # и чтобы consecutive НЕ сработал.
+    # So eingestellt, dass die Ratio auslöst
+    # und die Fehler in Folge NICHT.
     policy_path, _ = write_policy(
         tmp_path,
         consecutive_fail_threshold=999,
@@ -167,7 +167,7 @@ def test_weighted_fail_ratio_can_trigger_lockout(tmp_path, monkeypatch):
 
         meta = {"src": "unit-test"}
 
-        # 4 события: 2 fail + 2 ok => fail_w=2, total_w=4 => ratio=0.5
+        # 4 Ereignisse: 2 Fehler + 2 ok => fail_w=2, total_w=4 => ratio=0.5
         mgr.on_verification_result(False, "invalid_signature", meta)
         mgr.on_verification_result(True, "ok", meta)
         mgr.on_verification_result(False, "invalid_signature", meta)
@@ -192,7 +192,7 @@ def test_trim_window_removes_old_events(tmp_path, monkeypatch):
     try:
         meta = {"src": "unit-test"}
 
-        # время 0..2: добавим несколько событий
+        # Zeit 0..2: einige Ereignisse hinzufügen
         t = 0.0
         monkeypatch.setattr("control_center.security.security_manager.time.time", lambda: t)
         mgr.on_verification_result(True, "ok", meta)
@@ -203,13 +203,13 @@ def test_trim_window_removes_old_events(tmp_path, monkeypatch):
 
         assert len(mgr._events) == 2
 
-        # прыгаем далеко за окно
+        # weit hinter das Fenster springen
         t = 25.0
         monkeypatch.setattr("control_center.security.security_manager.time.time", lambda: t)
         mgr.on_verification_result(True, "ok", meta)
 
-        # после trim в окне должны остаться только "свежие" события
-        # (точное число зависит от border, но старые обязаны уйти)
+        # nach dem Trim dürfen nur "frische" Ereignisse im Fenster bleiben
+        # (genaue Anzahl hängt von border ab, die alten müssen aber weg sein)
         assert all(ev.ts >= (t - mgr.window_seconds) for ev in mgr._events)
     finally:
         try:

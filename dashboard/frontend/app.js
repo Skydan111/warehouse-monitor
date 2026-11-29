@@ -276,7 +276,7 @@ aiBtn.addEventListener("click", async () => {
   aiBtn.textContent = "Analyse läuft…";
   aiOutput.classList.remove("error", "active");
 
-  // Die Inferenz dauert je nach Gerät 20 s bis 2 min → sichtbarer Fortschritt
+  // Die Inferenz dauert je nach Gerät ca. 16 s (M3) bis 2 min (Intel-CPU) → sichtbarer Fortschritt
   const started = Date.now();
   aiOutput.textContent = "Analyse läuft… 0 s";
   const timer = setInterval(() => {

@@ -4,6 +4,8 @@
 
 # Betriebsmodus: "simulate" = Sensordaten werden simuliert
 #                "hardware" = echte BME280-Sensordaten
+# Hinweis: Der Logger liest diesen Wert derzeit NICHT. Der Modus ergibt sich
+# automatisch: BME280 erreichbar -> "hardware", sonst Simulation ("sim").
 mode: simulate
 
 # Pfad zur CSV-Datei für Telemetrie-Logs (relativ zum Projektroot)

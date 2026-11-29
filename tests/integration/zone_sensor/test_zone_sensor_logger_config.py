@@ -24,9 +24,9 @@ class SensorStub:
 
 
 def test_logger_uses_real_zone_sensor_config(monkeypatch, tmp_path):
-    # Строим временную структуру так, чтобы HERE.parents[2] == tmp_path
-    # Нужно: tmp_path/configs/zone_sensor.yaml
-    # Значит HERE должен быть: tmp_path/x/y/z  (тогда parents[2] == tmp_path)
+    # Temporäre Ordnerstruktur so anlegen, dass HERE.parents[2] == tmp_path
+    # Benötigt: tmp_path/configs/zone_sensor.yaml
+    # Also muss HERE tmp_path/x/y/z sein  (dann gilt parents[2] == tmp_path)
     fake_here = tmp_path / "x" / "y" / "z"
     fake_here.mkdir(parents=True, exist_ok=True)
 
@@ -40,10 +40,10 @@ def test_logger_uses_real_zone_sensor_config(monkeypatch, tmp_path):
     }
     (configs_dir / "zone_sensor.yaml").write_text(yaml.safe_dump(cfg),)
 
-    # Подменяем HERE в модуле logger
+    # HERE im Modul logger ersetzen
     monkeypatch.setattr(sensor_logger, "HERE", fake_here)
 
-    # Подменяем сенсор
+    # Sensor ersetzen
     monkeypatch.setattr(sensor_logger, "BME280Reader", lambda: SensorStub([{
         "ts": "2025-11-24T17:52:54.510195+00:00",
         "temperature_c": 22.5,
@@ -53,7 +53,7 @@ def test_logger_uses_real_zone_sensor_config(monkeypatch, tmp_path):
     }]))
 
 
-    # Останавливаем после 1 итерации
+    # Nach 1 Durchlauf anhalten
     monkeypatch.setattr(sensor_logger.time, "sleep", lambda _sec: (_ for _ in ()).throw(KeyboardInterrupt))
 
     secret_hex = secrets.token_hex(32)
@@ -63,7 +63,7 @@ def test_logger_uses_real_zone_sensor_config(monkeypatch, tmp_path):
         sensor_logger.main()
 
 
-    # csv_path относительный => должен резолвиться относительно tmp_path
+    # csv_path ist relativ => muss relativ zu tmp_path aufgelöst werden
     csv_path = tmp_path / "logs" / "telemetry.csv"
     assert csv_path.exists()
 
