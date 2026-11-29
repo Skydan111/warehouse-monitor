@@ -8,6 +8,8 @@ from pathlib import Path
 
 import mqtt_test_broker
 
+from control_center.config import paths
+
 from shared.comm.envelope import EnvelopeV1, b64_from_bytes
 from shared.comm.topics import telemetry_topic
 from shared.protocol.signed_csv import format_signed_line
@@ -16,7 +18,7 @@ from shared.protocol.telemetry_csv import TelemetryUnsigned
 
 ROOT = Path(__file__).resolve().parents[3]
 
-PROCESSED_FILE = ROOT / "data" / "processed" / "telemetry.csv"
+PROCESSED_FILE = paths.PROC_PATH  # temporär, siehe tests/conftest.py
 
 
 def _count(path: Path) -> int:

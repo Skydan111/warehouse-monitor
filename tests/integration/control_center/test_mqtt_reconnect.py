@@ -10,7 +10,7 @@ Belegt:
 Abgelehnte Anmeldung (rc 4/5) beendet beide Clients weiterhin mit Code 2
 (siehe tests/integration/security/test_mqtt_auth.py).
 
-Hinweis: Der Subscriber schreibt wie in den übrigen MQTT-Tests nach data/.
+Der Subscriber schreibt in den temporären WAREHOUSE_DATA_DIR (tests/conftest.py).
 """
 from __future__ import annotations
 

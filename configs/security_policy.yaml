@@ -55,5 +55,6 @@ action_during_lockout: "quarantine"
 
 
 # ---- Speicherorte für Logs ----
-security_log_path: "logs/security.log"          # Menschlich lesbares Log
-audit_log_path:    "logs/security_audit.jsonl"  # Maschinenlesbares Audit (JSONL)
+# Relative Namen liegen im Log-Ordner: <Projekt>/logs, bzw. WAREHOUSE_LOG_DIR.
+security_log_path: "security.log"          # Menschlich lesbares Log
+audit_log_path:    "security_audit.jsonl"  # Maschinenlesbares Audit (JSONL)
