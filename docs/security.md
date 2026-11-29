@@ -117,6 +117,8 @@ Die Clients lesen `MQTT_USERNAME` und `MQTT_PASSWORD` aus der Umgebung (`shared/
 
 Ohne TLS gehen Benutzername und Passwort im Klartext über das Netz. Die Anmeldung schützt vor zufälligem Zugriff, nicht vor einem Angreifer, der das Netz mitschneidet.
 
+**Warnung beim Start des Brokers:** Mosquitto 2.0.18 meldet `File /mosquitto/config/acl has world readable permissions. Future versions will refuse to load this file.` (davor `chown: … Read-only file system`). Die Zugriffsliste enthält keine Geheimnisse, nur Benutzernamen und Topics, ist ohnehin im Repository sichtbar und wird schreibgeschützt in den Container eingebunden; Git speichert keine Leserechte, deshalb lässt sich `chmod 0700` nicht dauerhaft versionieren. Die Warnung ist daher unkritisch. Das Image ist auf `eclipse-mosquitto:2.0.18` festgelegt; vor einem Wechsel auf eine neuere Version muss die ACL-Datei mit eingeschränkten Rechten bereitgestellt werden (z. B. von `scripts/mqtt_provision.sh` wie die Passwortdatei).
+
 ### Erzeugen und Wechseln der Geheimnisse
 
 `scripts/mqtt_provision.sh <IP des Leitstands>` läuft auf dem Leitstand und erzeugt in einem Schritt:
