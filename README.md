@@ -14,8 +14,10 @@ Ein Zonensensor (Raspberry Pi mit BME280) misst Temperatur und Luftfeuchtigkeit 
 - **Freshness / Anti-Replay** — Prüfung des signierten Zeitstempels gegen Replay-Angriffe
 - **Routing-Pipeline** — Automatische Klassifikation in processed / rejected / quarantine
 - **Adaptive Security** — Lockout-Mechanismus bei wiederholten Sicherheitsverletzungen
-- **Testabdeckung** — 52 Tests (Unit, Integration, Security) mit vollständiger CI-Fähigkeit
+- **Testabdeckung** — 222 automatisierte Tests (Unit, Integration, Angriffe), ohne Zugriff auf echte Messdaten
 - **Betrieb auf Raspberry Pi** — Lauffähig auf echter Hardware mit BME280-Sensor
+- **Dashboard** — Live-Werte, Grenzwert-Alarme und Statistik, nur lokal erreichbar (127.0.0.1)
+- **Lokale KI-Analyse** — feinjustiertes Sprachmodell (Llama 3.2, 3 Mrd. Parameter) schreibt einen deutschen Bericht für den Bediener; keine Cloud, Bericht als „KI-generiert“ gekennzeichnet
 
 ---
 
@@ -83,6 +85,33 @@ Envelope → Verify → Freshness → Dedup → Decision → Routing
 - `shared/` — Protokolldefinition und Kryptographie (Single Source of Truth)
 - `zone_sensor/` — Telemetrieerzeugung und MQTT Publishing
 - `control_center/` — Empfang, Verifikation und Routing
+- `dashboard/` — FastAPI-Backend und Weboberfläche, liest nur verifizierte Daten aus `data/processed/`
+- `ai/` — Trainingsdatensatz (35 eigene Beispiele) und Fine-Tuning-Notebook
+
+---
+
+## Dashboard und KI-Analyse
+
+Das Dashboard läuft auf dem Leitstand und ist nur auf diesem Rechner erreichbar (`http://127.0.0.1:8000`, Start mit `./scripts/dashboard_start.sh`).
+
+- **Live-Werte** über Server-Sent Events, Diagramme der letzten 30 Messwerte, Min/Max/Ø mit Angabe des Zeitraums
+- **Grenzwert-Alarme** (Kühllager: 2–8 °C, 30–70 % Luftfeuchtigkeit)
+- **KI-Analyse** auf Knopfdruck: Der Code berechnet alle Zahlen (Abweichung, Dauer, Durchschnitt, Betriebskontext Werktag/Nacht/Wochenende) und baut daraus den Prompt; das Modell formuliert nur den Bericht. Dauer auf dem MacBook Air M3 etwa 16 Sekunden.
+
+**Modell:** `unsloth/llama-3.2-3b-instruct`, LoRA-Fine-Tuning auf Google Colab (Tesla T4) mit 35 selbst geschriebenen deutschen Beispielen (`ai/dataset.jsonl`, `ai/Warehouse_Monitor_FineTuning.ipynb`), exportiert als GGUF (Q4_K_M, ca. 2 GB). Inferenz lokal mit `llama-cpp-python`, auf Apple Silicon über Metal.
+
+**Schutzmaßnahmen** (Details in [docs/security.md](docs/security.md#dashboard-und-ki-analyse)):
+
+| Maßnahme | Wirkung |
+|---|---|
+| nur `127.0.0.1` | kein Zugriff aus dem Netz |
+| Prüfsumme des Modells (SHA-256) | beschädigtes oder vertauschtes Modell → `503`, Monitoring läuft weiter |
+| eine Analyse gleichzeitig | weitere Anfrage → `429` statt Warteschlange |
+| nur aktuelle Daten | ältere als 5 Minuten oder weniger als 10 Messpunkte → `409` |
+| Kennzeichnung „KI-generiert“ | Bericht ist ein Vorschlag, maßgeblich sind die Messwerte |
+| keine externen Ressourcen | Chart.js und Schriften lokal, keine Anfragen an CDN oder Google Fonts |
+
+**Grenze:** Das Modell gibt Zahlen aus dem Prompt nicht immer fehlerfrei wieder und kann falsche Schlüsse ziehen. Deshalb entscheidet der Mensch anhand der Messwerte.
 
 ---
 
@@ -141,23 +170,29 @@ Freshness und Deduplication arbeiten auf **signierten** Daten und laufen erst **
 
 ### Adaptive Security
 
+Werte aus `configs/security_policy.yaml`:
+
 **Gleitendes Zeitfenster:**
-- Der Leitstand analysiert Fehler der letzten 60 Sekunden
+- Der Leitstand bewertet Fehler der letzten 120 Sekunden
 - Gewichtete Fehlertypen:
-  - `invalid_signature`: 1.0 (kritisch)
-  - `malformed_packet`: 0.5 (medium)
-  - `duplicate`: 0.1 (niedrig)
+  - `invalid_signature`: 1.0 (kritisch, mögliche Manipulation)
+  - `malformed_packet`: 0.8
+  - `corrupt_payload`: 0.6
+- Veraltete Nachrichten, Duplikate und die Paketrate zählen nicht (siehe oben)
 
 **Lockout-Trigger:**
-- ≥ 5 aufeinanderfolgende Fehler, ODER
-- Gewichtete Fehlerquote ≥ 70%
+- 5 fehlerhafte Pakete direkt hintereinander, ODER
+- gewichtete Fehlerquote ≥ 40 % bei mindestens 10 Ereignissen im Fenster
+- In den 90 Sekunden nach einem Lockout (Cooldown) strenger: Fehlerquote ≥ 20 %
+
+**Dauer:** 60 Sekunden
 
 **Lockout-Verhalten:**
 - Lockout-Check erfolgt **nach** erfolgreicher HMAC-Verifikation im Decision-Stage
 - Pipeline: `Verify → Decision (Lockout-Check) → Routing`
 - Bei aktivem Lockout: Nachricht wird in `data/quarantine/` geschrieben
 - Fehlgeschlagene Verifikationen landen weiterhin in `data/rejected/`
-- Audit-Log: `lockout_triggered` Event
+- Audit-Log: Ereignis `lockout_enabled`
 
 **Rationale:**
 - Verifikation wird immer durchgeführt (Security Events müssen erfasst werden)
@@ -190,7 +225,7 @@ Freshness und Deduplication arbeiten auf **signierten** Daten und laufen erst **
 - **Integration-Tests:** End-to-End Verifikation mit realen Configs
 - **Security-Tests:** Angriffssimulationen (Tampering, Replay, Malformed Packets)
 
-**Ergebnis:** 52 Tests, alle grün, CI-ready.
+**Ergebnis:** 222 Tests, alle grün.
 
 ### Warum MQTT (nicht HTTP/REST)?
 
@@ -354,31 +389,43 @@ warehouse-monitor/
 │       ├── acl                     # Rechte je Benutzer
 │       └── passwd                  # gehashte Passwörter (lokal, nicht versioniert)
 │
+├── dashboard/
+│   ├── backend/                    # FastAPI: Telemetrie, SSE, /analyse
+│   │   └── services/               # csv_reader, prompt_builder, ai_analyst, model_loader
+│   └── frontend/                   # index.html, app.js, style.css, vendor/ (Chart.js, Schriften)
+│
+├── ai/
+│   ├── dataset.jsonl               # 35 eigene Trainingsbeispiele
+│   └── Warehouse_Monitor_FineTuning.ipynb
+│
+├── models/
+│   └── warehouse_model.gguf.sha256 # erwartete Prüfsumme (Modell selbst nicht versioniert)
+│
 ├── scripts/
 │   ├── mqtt_provision.sh           # Schlüssel und Broker-Passwörter erzeugen
 │   ├── control_center_start.sh     # Leitstand + Broker starten
+│   ├── dashboard_start.sh          # Dashboard starten (nur 127.0.0.1)
 │   ├── zone_sensor_start.sh        # Zonensensor starten
+│   ├── demo_attack.sh              # Angriff für die Live-Demo (auf dem Zonensensor)
+│   ├── *_status.sh, *_stop.sh      # Status/Stop-Skripte
 │   └── lib/env.sh                  # .env laden, Pflichtvariablen prüfen
 │
 ├── .env.example                    # Vorlage für die lokale .env (ohne Werte)
 │
 ├── tests/
+│   ├── conftest.py                 # Tests schreiben in einen temporären Datenordner
 │   ├── unit/
-│   │   ├── shared/                 # Crypto, Protocol Tests
-│   │   ├── control_center/         # Receiver, Security Manager Tests
-│   │   └── zone_sensor/            # Logger, Sensor Tests
+│   │   ├── shared/                 # Crypto, Protocol, Reconnect
+│   │   ├── control_center/         # Prüfkette, Guard, Security Manager, Pfade
+│   │   ├── dashboard/              # API, Prompt, CSV, Modell-Prüfsumme, Frontend
+│   │   └── zone_sensor/            # Logger, Sensor
 │   └── integration/
-│       ├── control_center/         # End-to-End Pipeline Tests
-│       └── security/               # Attack Simulation Tests
+│       ├── control_center/         # MQTT End-to-End, Reconnect, Beispieldateien
+│       └── security/               # Angriffe: Manipulation, Replay, Lockout, Demo-Skript
 │
-├── scripts/
-│   ├── zone_sensor_start.sh        # Zonensensor starten
-│   ├── control_center_start.sh     # Leitstand starten
-│   └── *_status.sh, *_stop.sh      # Status/Stop-Skripte
-│
-├── examples/
+├── examples/                       # mit öffentlichem Demo-Schlüssel signiert (siehe examples/README.md)
 │   ├── telemetry_good.csv          # Gültige Telemetrie
-│   ├── telemetry_bad_sig.csv       # Ungültige Signatur
+│   ├── telemetry_bad_sig.csv       # Temperatur manipuliert, Signatur alt
 │   └── telemetry_corrupted.csv     # Malformed Packet
 │
 ├── docs/
@@ -397,26 +444,19 @@ warehouse-monitor/
 
 ### Testabdeckung
 
-**Aktueller Stand: 52 Tests**
+**Aktueller Stand: 222 Tests**
 
-**Unit-Tests (42 Tests)**
-- `shared/crypto/` — HMAC Sign/Verify (6 Tests)
-- `shared/protocol/` — Telemetry & Signed CSV Parsing (14 Tests)
-- `control_center/receiver/` — Routing-Pipeline (8 Tests)
-- `control_center/security/` — Security Manager, Lockout, Windowing (7 Tests)
-- `zone_sensor/logger/` — CSV Logger, HMAC Integration (3 Tests)
-- `zone_sensor/sensors/` — BME280 Simulation (2 Tests)
+| Bereich | Tests | Inhalt |
+|---|---|---|
+| `unit/shared` | 36 | HMAC, Telemetrie- und Signaturformat, Wiederverbindung |
+| `unit/control_center` | 86 | Prüfkette des MQTT-Empfangs, Frische, Duplikate, Paketrate, Lockout-Schwellen, Pfade |
+| `unit/dashboard` | 51 | `/analyse` (409/429/503), Modell-Prüfsumme, Prompt im Trainingsformat, CSV-Leser, Live-Stream, Frontend ohne externe Ressourcen |
+| `unit/zone_sensor` | 5 | Logger, Sensor-Simulation |
+| `integration/control_center` | 25 | MQTT End-to-End, Broker-Anmeldung, Wiederverbindung, Schlüssel fail-secure, Beispieldateien |
+| `integration/security` | 18 | Manipulation, Replay mit neuem Umschlag, fehlerhafte Pakete, Lockout, Angriffsskript der Demo |
+| `integration/zone_sensor` | 1 | Logger mit echter Konfiguration |
 
-**Integration-Tests (7 Tests)**
-- End-to-End Receiver Pipeline (4 Tests)
-- MQTT End-to-End (1 Test, erfordert Docker)
-- Zonensensor-Logger mit realer Config (1 Test)
-- Security Attacks (Tampering, Replay) (2 Tests)
-
-**Security-Tests (3 Tests)**
-- Payload-Manipulation → rejected (1 Test)
-- Malformed Packets → Fehlerbehandlung (1 Test)
-- MQTT Replay → Dedup (1 Test, erfordert Docker)
+Die Qualität der KI-Texte wird nicht automatisch getestet (nicht deterministisch); geprüft werden der Prompt und das Verhalten des Endpoints.
 
 ### Test-Ausführung
 

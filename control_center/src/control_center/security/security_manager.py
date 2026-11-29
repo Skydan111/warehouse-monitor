@@ -62,6 +62,7 @@ class SecurityManager:
 
         self.lockout_seconds = int(self.policy.get("lockout_seconds", 60))
         self.cooldown_seconds = int(self.policy.get("cooldown_seconds", 90))
+        self.cooldown_ratio_factor = float(self.policy.get("cooldown_ratio_factor", 0.5))
         self.action_during_lockout = str(self.policy.get("action_during_lockout", "quarantine"))
         self.weights = dict(self.policy.get("weights", {}))
 
@@ -238,13 +239,19 @@ class SecurityManager:
         if len(self._events) < self.min_events_in_window:
             return False
 
-        # Cooldown: System reagiert weniger empfindlich
-        cooldown_factor = 1.0
-        if 0 < (now - self._lockout_until) < self.cooldown_seconds:
-            cooldown_factor = 0.2
+        return self._weighted_fail_ratio() >= self._ratio_threshold(now)
 
-        ratio = self._weighted_fail_ratio()
-        return ratio >= (self.max_fail_ratio * (1.0 + cooldown_factor))
+    def _ratio_threshold(self, now: float) -> float:
+        """Schwelle der gewichteten Fehlerrate.
+
+        Normal: max_fail_ratio aus der Policy (z. B. 0,4).
+        Im Cooldown nach einem Lockout strenger: max_fail_ratio ×
+        cooldown_ratio_factor (z. B. 0,4 × 0,5 = 0,2). Wer gerade einen
+        Lockout ausgelöst hat, bekommt weniger Vertrauen, nicht mehr.
+        """
+        if 0 < (now - self._lockout_until) < self.cooldown_seconds:
+            return self.max_fail_ratio * self.cooldown_ratio_factor
+        return self.max_fail_ratio
 
     def _enable_lockout(self, now: float, trigger: str):
         """Aktiviert einen Lockout und protokolliert ihn."""

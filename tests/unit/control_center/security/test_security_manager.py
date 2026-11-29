@@ -156,7 +156,7 @@ def test_weighted_fail_ratio_can_trigger_lockout(tmp_path, monkeypatch):
         tmp_path,
         consecutive_fail_threshold=999,
         min_events_in_window=4,
-        max_fail_ratio=0.20,     # важно: из-за текущей формулы порога lockout будет при ratio >= 0.4
+        max_fail_ratio=0.20,     # Lockout ab ratio >= 0.2 (Schwelle = max_fail_ratio)
         lockout_seconds=60,
         weights={"invalid_signature": 1.0},
     )
@@ -228,3 +228,66 @@ def test_safe_meta_strips_sensitive_fields():
     assert safe["key"] == "***"
     assert safe["packet_id"] == 7
     assert safe["src"] == "x"
+
+
+# ---------------------------------------------------------------- Schwelle der Fehlerrate
+
+def _ratio_manager(tmp_path, **overrides):
+    policy_path, _ = write_policy(
+        tmp_path,
+        consecutive_fail_threshold=999,   # nur die Ratio-Regel prüfen
+        min_events_in_window=10,
+        max_fail_ratio=0.4,
+        cooldown_ratio_factor=0.5,
+        weights={"invalid_signature": 1.0},
+        **overrides,
+    )
+    return SecurityManager(policy_path=policy_path)
+
+
+def _feed(mgr, fails, oks):
+    meta = {"src": "unit-test"}
+    for _ in range(oks):
+        mgr.on_verification_result(True, "ok", meta)
+    for _ in range(fails):
+        mgr.on_verification_result(False, "invalid_signature", meta)
+
+
+def test_threshold_equals_policy_value(tmp_path, monkeypatch):
+    """Normalbetrieb: Schwelle ist genau max_fail_ratio (0,4), nicht das Doppelte."""
+    monkeypatch.setattr("control_center.security.security_manager.time.time", lambda: 5000.0)
+    with _ratio_manager(tmp_path) as mgr:
+        assert mgr._ratio_threshold(5000.0) == pytest.approx(0.4)
+        _feed(mgr, fails=3, oks=7)       # 30 % → kein Lockout
+        assert mgr.is_locked() is False
+        _feed(mgr, fails=1, oks=0)       # 4 von 11 = 36 % → kein Lockout
+        assert mgr.is_locked() is False
+        _feed(mgr, fails=1, oks=0)       # 5 von 12 = 42 % → Lockout
+        assert mgr.is_locked() is True
+
+
+def test_threshold_is_stricter_during_cooldown(tmp_path, monkeypatch):
+    t = {"now": 6000.0}
+    monkeypatch.setattr("control_center.security.security_manager.time.time", lambda: t["now"])
+    with _ratio_manager(tmp_path, lockout_seconds=60, cooldown_seconds=90) as mgr:
+        mgr._lockout_until = 6000.0 - 10          # Lockout vor 10 s beendet → Cooldown
+        assert mgr._ratio_threshold(t["now"]) == pytest.approx(0.2)
+        _feed(mgr, fails=3, oks=9)                # 25 %: normal kein Lockout, im Cooldown schon
+        assert mgr.is_locked() is True
+
+
+def test_cooldown_ends_after_cooldown_seconds(tmp_path):
+    with _ratio_manager(tmp_path, cooldown_seconds=90) as mgr:
+        mgr._lockout_until = 1000.0
+        assert mgr._ratio_threshold(1000.0 + 89) == pytest.approx(0.2)
+        assert mgr._ratio_threshold(1000.0 + 91) == pytest.approx(0.4)
+
+
+def test_real_policy_values():
+    """Werte der ausgelieferten Policy, wie in docs/security.md beschrieben."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[4]
+    with SecurityManager(str(root / "configs" / "security_policy.yaml")) as mgr:
+        assert (mgr.window_seconds, mgr.max_fail_ratio, mgr.min_events_in_window) == (120, 0.4, 10)
+        assert (mgr.consecutive_fail_threshold, mgr.lockout_seconds, mgr.cooldown_seconds) == (5, 60, 90)
+        assert mgr.cooldown_ratio_factor == 0.5

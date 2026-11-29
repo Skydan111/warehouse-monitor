@@ -61,7 +61,7 @@ pip install -e dashboard   # nur auf dem Leitstand
 pytest --co -q
 ```
 
-**Erwartetes Ergebnis:** Liste aller 52 Tests ohne Fehler.
+**Erwartetes Ergebnis:** Liste aller 222 Tests ohne Fehler.
 
 ---
 
@@ -387,94 +387,85 @@ pytest --cov=shared --cov=control_center --cov=zone_sensor
 
 ---
 
-### Szenario 2: Manipulierte Daten (Bad Signature)
+### Vorbereitung der Angriffs-Szenarien
 
-**Ziel:** Verifizieren, dass manipulierte Daten erkannt und rejected werden.
+Die Angriffe laufen auf dem **Zonensensor** (`scripts/demo_attack.sh`): Laut Zugriffsliste darf nur der Benutzer `zone-01` Telemetrie senden. Das Skript lädt aus der `.env` nur die Broker-Zugangsdaten und entfernt den Geräteschlüssel, bevor es startet. Es spielt damit einen Angreifer, der das Broker-Passwort mitgelesen hat (kein TLS), den Schlüssel aber nicht kennt – der wird nie übertragen.
 
-**Vorbereitung:**
-- Beispieldatei mit ungültiger Signatur liegt in `examples/telemetry_bad_sig.csv`
-
-**Schritte:**
-
-1. Leitstand läuft (siehe Szenario 1)
-
-2. Manipulierte Datei manuell verarbeiten
-   ```bash
-   python -m control_center.receiver --file examples/telemetry_bad_sig.csv
-   ```
-
-3. Ergebnis prüfen
-   ```bash
-   tail data/rejected/*.csv
-   tail logs/security_audit.jsonl
-   ```
-
-**Erwartetes Ergebnis:**
-- Zeile landet in `data/rejected/`
-- Security Audit Log enthält `invalid_signature` Event
-- Leitstand-Log: `[WARNING] Invalid signature detected`
-
----
-
-### Szenario 3: Lockout-Test (Adaptive Security)
-
-**Ziel:** Verifizieren, dass wiederholte ungültige Nachrichten Lockout auslösen.
-
-**Schritte:**
-
-1. Leitstand läuft
-
-2. 5 ungültige Nachrichten nacheinander senden (simuliert)
-   ```bash
-   for i in {1..5}; do
-     python -m control_center.receiver --file examples/telemetry_bad_sig.csv
-     sleep 2
-   done
-   ```
-
-3. Security-Status prüfen
-   ```bash
-   tail logs/security_audit.jsonl | jq '.event' | grep lockout
-   ```
-
-4. Weitere (gültige) Nachricht senden
-   ```bash
-   python -m control_center.receiver --file examples/telemetry_good.csv
-   ```
-
-5. Routing prüfen
-   ```bash
-   ls data/quarantine/
-   ```
-
-**Erwartetes Ergebnis:**
-- Nach 5 ungültigen Nachrichten: Lockout aktiviert
-- Audit Log: `lockout_triggered` Event
-- Nachfolgende Nachricht (auch wenn gültig) landet in `data/quarantine/`
-
----
-
-### Szenario 4: MQTT Replay-Angriff
-
-**Ziel:** Verifizieren, dass Duplicate msg_id erkannt wird.
-
-**Voraussetzung:** Docker-Broker läuft, MQTT-Tests aktiviert
-
-**Schritte:**
+Auf dem Leitstand in einem zweiten Fenster mitlesen:
 
 ```bash
-pytest tests/integration/security/test_mqtt_replay.py -v
+tail -f logs/control_center_subscriber.log
 ```
 
-**Test-Logik:**
-1. Gültige Nachricht wird via MQTT gesendet
-2. Identische Nachricht (gleiche msg_id) wird erneut gesendet
-3. Leitstand erkennt Duplikat und verwirft es
+Leitstand, Dashboard und Zonensensor laufen (Szenario 1).
+
+---
+
+### Szenario 2: Manipulierte Messung (Kern der Demo)
+
+**Ziel:** Eine gefälschte Temperatur soll den Alarm verschleiern – und wird abgelehnt.
+
+Auf dem Zonensensor:
+```bash
+./scripts/demo_attack.sh
+```
+
+Das Skript nimmt die letzte echte, signierte Messung, setzt die Temperatur auf 5,00 °C (im Sollbereich) und sendet sie mit der alten Signatur.
 
 **Erwartetes Ergebnis:**
-- Test: PASS
-- Erste Nachricht: `data/processed/`
-- Zweite Nachricht: Gedropped (Audit-Log: `duplicate` Event)
+- Subscriber-Log: `REJECT_BAD_SIG`
+- `data/rejected/`: Zeile mit `5.00` und `reason=invalid_signature`
+- Dashboard: Der Wert erscheint nicht, der Alarm bleibt bestehen
+
+---
+
+### Szenario 3: Wiederholung einer echten Nachricht (Replay)
+
+```bash
+./scripts/demo_attack.sh --mode replay
+```
+
+Die letzte echte Messung wird unverändert in einem neuen Umschlag (neue `msg_id`) erneut gesendet. Die Signatur ist gültig, aber schon bekannt.
+
+**Erwartetes Ergebnis:**
+- Subscriber-Log: `DROP_DUPLICATE` (oder `DROP_STALE`, wenn die Messung älter als 120 s ist)
+- Keine zusätzliche Zeile in `data/processed/`
+
+---
+
+### Szenario 4: Lockout (Adaptive Security)
+
+```bash
+./scripts/demo_attack.sh --count 5
+```
+
+Fünf manipulierte Nachrichten hintereinander lösen einen Lockout aus (60 s).
+
+**Erwartetes Ergebnis:**
+- Subscriber-Log: 5 × `REJECT_BAD_SIG`
+- `logs/security_audit.jsonl`: Ereignis `lockout_enabled`
+- Die nächste **echte** Messung des Zonensensors landet in `data/quarantine/`, nicht im Dashboard
+- Nach 60 s werden echte Messungen wieder angenommen
+
+```bash
+grep lockout logs/security_audit.jsonl | tail -3
+tail data/quarantine/telemetry.csv
+```
+
+---
+
+### Szenario 5: Beispieldateien ohne MQTT
+
+Die Dateien in `examples/` sind mit einem öffentlichen Demo-Schlüssel signiert (siehe `examples/README.md`). Ausgabe in einen temporären Ordner, echte Messdaten bleiben unberührt:
+
+```bash
+export SENSOR_SECRET_HEX=0000000000000000000000000000000000000000000000000000000000000001
+export WAREHOUSE_DATA_DIR=/tmp/warehouse-demo/data WAREHOUSE_LOG_DIR=/tmp/warehouse-demo/logs
+python -m control_center.receiver --file examples/telemetry_good.csv
+python -m control_center.receiver --file examples/telemetry_bad_sig.csv
+```
+
+**Erwartetes Ergebnis:** 2 Zeilen in `/tmp/warehouse-demo/data/processed/`, 1 Zeile in `/tmp/warehouse-demo/data/rejected/`.
 
 ---
 
