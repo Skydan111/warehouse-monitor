@@ -34,3 +34,12 @@ def test_ui_language_is_german():
     assert '<html lang="de">' in html
     for english in ["Temperature", "Humidity", "Pressure", "NOMINAL", "Waiting for data"]:
         assert english not in html
+
+
+def test_every_chart_has_detail_toggle():
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    js = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    keys = re.findall(r'class="detail-btn" data-chart="(\w+)"', html)
+    assert sorted(keys) == ["hum", "press", "temp"]
+    assert "const CHARTS = { temp: chartTemp, hum: chartHum, press: chartPress };" in js
+    assert "Rauschen sichtbar" in js  # Detailansicht ist als solche gekennzeichnet

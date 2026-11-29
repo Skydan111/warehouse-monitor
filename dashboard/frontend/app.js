@@ -67,16 +67,41 @@ const chartTemp = makeChart("chart-temp", "Temperatur", "#ff6b35", MIN_SPAN.temp
 const chartHum = makeChart("chart-hum", "Luftfeuchtigkeit", "#00d4aa", MIN_SPAN.humidity);
 const chartPress = makeChart("chart-press", "Luftdruck", "#7b8cff", MIN_SPAN.pressure);
 
-// Achse mindestens minSpan breit, um den Mittelpunkt der Werte.
+// Normal: Achse mindestens minSpan breit, um den Mittelpunkt der Werte.
 // suggestedMin/Max erweitern nur: Größere Schwankungen skaliert Chart.js
 // wie gewohnt, die Achsenbeschriftung bleibt auf runden Werten.
+// Detail (Knopf am Diagramm): Achse genau auf die Werte zugeschnitten,
+// kleine Änderungen und Sensorrauschen werden sichtbar.
 function fitAxis(chart) {
   const values = chart.data.datasets[0].data;
-  if (!values.length) return;
-  const mid = (Math.min(...values) + Math.max(...values)) / 2;
   const y = chart.options.scales.y;
+  if (chart.detail || !values.length) {
+    delete y.suggestedMin;
+    delete y.suggestedMax;
+    y.grace = chart.detail ? "10%" : 0;
+    return;
+  }
+  const mid = (Math.min(...values) + Math.max(...values)) / 2;
+  y.grace = 0;
   y.suggestedMin = mid - chart.minSpan / 2;
   y.suggestedMax = mid + chart.minSpan / 2;
+}
+
+const CHARTS = { temp: chartTemp, hum: chartHum, press: chartPress };
+
+for (const btn of document.querySelectorAll(".detail-btn")) {
+  btn.addEventListener("click", () => {
+    const chart = CHARTS[btn.dataset.chart];
+    chart.detail = !chart.detail;
+    btn.setAttribute("aria-pressed", String(chart.detail));
+    btn.classList.toggle("active", chart.detail);
+    btn.textContent = chart.detail ? "Detail · Rauschen sichtbar" : "Detail";
+    btn.title = chart.detail
+      ? "Achse auf die Messwerte zugeschnitten – kleine Schwankungen wirken groß"
+      : "Achse auf die Messwerte zuschneiden";
+    fitAxis(chart);
+    chart.update();
+  });
 }
 
 // ── Grenzwerte ──────────────────────────────────────
