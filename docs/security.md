@@ -234,97 +234,52 @@ Bei normalem Betrieb sind gelegentliche fehlerhafte Nachrichten akzeptabel (Netz
 
 ### Gleitendes Zeitfenster
 
-Der Leitstand hält Ereignisprotokoll der letzten N Sekunden (z.B. 60s):
-
-```python
-events = [
-    {"ts": "10:00:05", "type": "invalid_signature"},
-    {"ts": "10:00:08", "type": "malformed_packet"},
-    {"ts": "10:00:12", "type": "invalid_signature"},
-    ...
-]
-```
-
-**Trim-Logik:**
-- Alte Events (älter als Zeitfenster) werden entfernt
-- Nur aktuelle Events zählen für Anomalie-Erkennung
+Der `SecurityManager` merkt sich die Ergebnisse der Signaturprüfung der letzten `window_seconds` (120 s). Ältere Ereignisse fallen heraus. Veraltete Nachrichten, Duplikate und die Paketrate werden nicht eingetragen (siehe oben).
 
 ---
 
 ### Gewichtete Fehlertypen
 
-Nicht alle Fehler sind gleich kritisch:
-
-| Event Type | Gewicht | Begründung |
-|------------|---------|------------|
+| Ereignis | Gewicht | Begründung |
+|---|---|---|
+| gültige Nachricht | 1.0 | Grundlage der Quote |
 | `invalid_signature` | 1.0 | Kritisch: HMAC ungültig → mögliche Manipulation |
-| `malformed_packet` | 0.5 | Medium: Beschädigte Nachricht, weniger verdächtig |
-| `duplicate` | 0.1 | Niedrig: QoS-1-Artefakt, meist harmlos |
+| `malformed_packet` | 0.8 | Struktureller Fehler, ungewöhnlich |
+| `corrupt_payload` | 0.6 | Beschädigte Nutzlast, eher Kanalproblem |
 
-**Konfiguration:** `configs/security_policy.yaml`
+**Gewichtete Fehlerquote** = Summe der Fehlergewichte ÷ Summe aller Gewichte im Fenster.
 
 ---
 
 ### Lockout-Schwellwerte
 
-**1. Consecutive Fails (Folge-Fehler):**
-```yaml
-consecutive_fails_lockout: 5
-```
-Wenn ≥ 5 aufeinanderfolgende Fehler → **LOCKOUT**
+Ein Lockout wird ausgelöst, wenn eine der beiden Regeln greift:
 
-**2. Weighted Ratio (Fehlerquote):**
-```yaml
-lockout_threshold: 0.7  # 70%
-```
-Wenn gewichtete Fehlerquote ≥ 70% → **LOCKOUT**
+1. **Folge-Fehler:** `consecutive_fail_threshold: 5` fehlerhafte Pakete direkt hintereinander.
+2. **Fehlerquote:** mindestens `min_events_in_window: 10` Ereignisse im Fenster und gewichtete Fehlerquote ≥ `max_fail_ratio: 0.4` (40 %).
 
-**Berechnung:**
-```python
-total_weight = sum(weight(event) for event in window)
-total_events = len(window)
-ratio = total_weight / total_events
-
-if ratio >= lockout_threshold:
-    trigger_lockout()
-```
+**Cooldown:** In den `cooldown_seconds: 90` nach dem Ende eines Lockouts gilt eine strengere Schwelle: `max_fail_ratio × cooldown_ratio_factor` = 0,4 × 0,5 = **0,2**. Wer gerade einen Lockout ausgelöst hat, bekommt weniger Vertrauen.
 
 ---
 
 ### Lockout-Verhalten
 
-**Bei aktivem Lockout:**
-
-1. **Vor HMAC-Verifikation:**
-   - Nachricht wird direkt in `data/quarantine/` geschrieben
-   - Keine teure HMAC-Berechnung
-   - Audit-Log: `lockout_quarantine`
-
-2. **Nach erfolgreicher Verifikation:**
-   - Lockout wird **nicht** aufgehoben
-   - Erfordert manuellen Eingriff oder Timeout
-
-**Ziel:**
-- Schutz vor Resource-Exhaustion (HMAC-Berechnung ist teuer)
-- Signal an Operator: "Anomalie erkannt, prüfen erforderlich"
+- **Dauer:** `lockout_seconds: 60`, danach endet der Lockout von selbst.
+- **MQTT-Empfang:** Die Signatur wird weiterhin geprüft (Fehler landen in `data/rejected/`); **gültige** Nachrichten werden während des Lockouts nicht übernommen, sondern in `data/quarantine/` abgelegt (`action_during_lockout: "quarantine"`).
+- **Audit-Log:** `lockout_enabled` beim Auslösen, `lockout_drop` für jede Nachricht während des Lockouts.
+- **Zweck:** Während eines erkannten Angriffs gelangt nichts ungeprüft in die Betriebsdaten; die Quarantäne bleibt zur späteren Prüfung erhalten.
 
 ---
 
-### Beispiel-Szenario
+### Beispiel-Szenario (Live-Demo, `scripts/demo_attack.sh --count 5`)
 
-**Timeline:**
-
-| Zeit | Event | Action | Lockout? |
-|------|-------|--------|----------|
-| 10:00:00 | valid | processed | Nein |
-| 10:00:05 | invalid_signature (1.0) | rejected | Nein |
-| 10:00:10 | invalid_signature (1.0) | rejected | Nein |
-| 10:00:15 | invalid_signature (1.0) | rejected | Nein |
-| 10:00:20 | invalid_signature (1.0) | rejected | Nein |
-| 10:00:25 | invalid_signature (1.0) | rejected | **JA** (5 consecutive) |
-| 10:00:30 | valid (aber Lockout aktiv) | **quarantine** | JA |
-
-**Ergebnis:** Nach dem 5. Fehler wird Lockout aktiviert. Selbst gültige Nachrichten landen in Quarantäne.
+| Zeit | Ereignis | Ergebnis | Lockout? |
+|---|---|---|---|
+| 10:00:00 | echte Messung | processed | nein |
+| 10:00:10 – 10:00:12 | 5 × manipulierte Temperatur, Signatur alt | rejected (`invalid_signature`) | nach der 5.: **ja** |
+| 10:01:00 | echte Messung | **quarantine** | ja |
+| 10:01:11 | Lockout endet | | nein |
+| 10:02:00 | echte Messung | processed | nein (Cooldown bis 10:02:41, Schwelle 20 %) |
 
 ---
 
@@ -365,26 +320,26 @@ cd models && shasum -a 256 warehouse_model.gguf > warehouse_model.gguf.sha256
 
 ## Konfiguration
 
-Sicherheitsparameter sind in `configs/security_policy.yaml` definiert:
+Sicherheitsparameter stehen in `configs/security_policy.yaml` (Auszug):
 
 ```yaml
-security:
-  enabled: true
+window_seconds: 120
+max_fail_ratio: 0.4
+min_events_in_window: 10
+consecutive_fail_threshold: 5
+lockout_seconds: 60
+cooldown_seconds: 90
+cooldown_ratio_factor: 0.5
 
-  window_seconds: 60
-  consecutive_fails_lockout: 5
-  lockout_threshold: 0.7
+weights:
+  invalid_signature: 1.0
+  corrupt_payload:   0.6
+  malformed_packet:  0.8
 
-  weights:
-    invalid_signature: 1.0
-    malformed_packet: 0.5
-    duplicate: 0.1
+action_during_lockout: "quarantine"
 ```
 
-**Vorteile:**
-- Keine Hardcoding im Code
-- Anpassbar ohne Code-Änderung
-- Testbar mit unterschiedlichen Policies
+Die Prüfkette des MQTT-Empfangs wird über Umgebungsvariablen eingestellt (`scripts/control_center_start.sh`): `MAX_SKEW_SECONDS=120`, `DEDUP_CACHE_SIZE=500`, `RATE_LIMIT_MAX_MESSAGES=10`, `RATE_LIMIT_WINDOW_SECONDS=60`.
 
 ---
 
@@ -467,31 +422,36 @@ Alle sicherheitsrelevanten Ereignisse werden protokolliert. Die Log-Dateien lieg
 
 ### Adaptive Security
 
-**False Positives:**
-- Netzwerkprobleme könnten Lockout triggern
-- Erfordert manuellen Eingriff
+**Fehlalarme:**
+- Ein defekter Zonensensor, der viele kaputte Pakete sendet, kann einen Lockout auslösen
+- Echte Messwerte landen dann 60 Sekunden lang in der Quarantäne und müssen von Hand geprüft werden
 
-**Keine automatische Recovery:**
-- Lockout bleibt bis manuell gelöst oder System-Neustart
+**Ein Lockout für alle Zonen:**
+- Der Lockout gilt für den ganzen Leitstand, nicht je Zone: Ein Angriff auf eine Zone hält auch die Werte der anderen Zonen an
 
 ---
 
 ## Security Testing
 
-Sicherheitseigenschaften werden in `tests/integration/security/` geprüft:
-
 ### Test Coverage
 
-- **Tampering** — Manipulierte Payloads werden rejected
-- **Replay** — Duplicate msg_id wird erkannt und gedropped
-- **Malformed** — Fehlerhafte Envelope/Payload führen zu Fehlermeldung
-- **Lockout** — Wiederholte Fehler triggern Quarantine
+| Angriff / Fehler | Erwartung | Tests |
+|---|---|---|
+| Manipulierte Nutzlast, Signatur alt | rejected, `invalid_signature` | `integration/security/test_mqtt_tampering.py`, `test_security_attacks.py`, `test_demo_attack.py` |
+| Replay derselben Nutzlast in neuem Umschlag | `DROP_DUPLICATE` (Signatur-Cache) | `integration/security/test_mqtt_replay.py`, `unit/control_center/test_mqtt_processing.py` |
+| Alte Nachricht (signierter `ts` außerhalb ±120 s) | `DROP_STALE` | `unit/control_center/test_mqtt_processing.py`, `test_mqtt_guard.py` |
+| Flut von Nachrichten | Paketrate vor HMAC, nichts auf der Platte | `unit/control_center/test_mqtt_processing.py` |
+| Kaputter Umschlag oder Nutzlast | verworfen, an den SecurityManager gemeldet | `unit/control_center/test_mqtt_processing.py`, `integration/security/` |
+| Gehäufte Fehler | Lockout, gültige Werte in Quarantäne; Schwelle 0,4 bzw. 0,2 im Cooldown | `unit/control_center/security/test_security_manager.py`, `integration/security/test_demo_attack.py` |
+| Broker ohne oder mit falschem Passwort, falsches Topic | abgelehnt (CONNACK 5) bzw. ACL sperrt | `integration/security/test_mqtt_auth.py` |
+| Fehlender oder ungültiger Schlüssel | Start verweigert | `integration/control_center/test_key_fail_secure.py` |
+| Beschädigtes Modell, parallele Analysen | `503` bzw. `429` | `unit/dashboard/` |
 
 ### Test-Strategie
 
-- Unit-Tests: Crypto-Funktionen (sign/verify)
-- Integration-Tests: End-to-End mit MQTT
-- Security-Tests: Angriffssimulationen
+- Getestet wird dort, wo ein Fehler den Schutz bricht oder unbemerkt bliebe; Angriffe sind als Tests formuliert
+- MQTT-Tests laufen gegen einen eigenen Test-Broker (Port 18830) mit derselben Konfiguration und ACL wie im Betrieb
+- Tests schreiben in einen temporären Datenordner (`tests/conftest.py`), nie in das echte `data/`
 
 ---
 
