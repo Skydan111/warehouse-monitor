@@ -17,7 +17,7 @@ und Live-Prüfung mit dem Raspberry Pi. Ältere Listen: `tasks/archive/`.
 | #10 | Paketrate je Zone, Wiederverbindung 1–30 s | 7, 9 |
 | #11 | Dashboard: 429, Modell-Prüfsumme/503, nur 127.0.0.1, deutsche Oberfläche, „KI-generiert“, lokale Ressourcen | 10–13 |
 | #12 | Tests isoliert von echten Daten (`WAREHOUSE_DATA_DIR`), Tests für prompt_builder und csv_reader | 14 |
-| #13 | Angriffsskript für die Demo, Lockout-Schwelle wie in der Policy, Beispieldateien, Dokumentation | 17 |
+| #13 | Angriffsskript für die Demo, Lockout-Schwelle wie in der Policy, Beispieldateien, GGUF-Export im Notebook, Dokumentation | 16, 17 |
 
 ---
 
